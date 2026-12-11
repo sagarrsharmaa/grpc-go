@@ -496,6 +496,59 @@ func (s) TestTruncateMetadataTruncated(t *testing.T) {
 	}
 }
 
+func (s) TestTruncateMetadataKeepsTraceBin(t *testing.T) {
+	traceBin := &binlogpb.MetadataEntry{Key: "grpc-trace-bin", Value: []byte("some.trace.key")}
+	testCases := []struct {
+		name string
+		ml   *TruncatingMethodLogger
+		mdPb *binlogpb.Metadata
+		want *binlogpb.Metadata
+	}{
+		{
+			name: "trace-bin after first entry over limit",
+			ml:   NewTruncatingMethodLogger(1, maxUInt),
+			mdPb: &binlogpb.Metadata{
+				Entry: []*binlogpb.MetadataEntry{
+					{Key: "", Value: []byte{1, 1}},
+					traceBin,
+				},
+			},
+			want: &binlogpb.Metadata{
+				Entry: []*binlogpb.MetadataEntry{traceBin},
+			},
+		},
+		{
+			name: "trace-bin after later entry over limit",
+			ml:   NewTruncatingMethodLogger(2, maxUInt),
+			mdPb: &binlogpb.Metadata{
+				Entry: []*binlogpb.MetadataEntry{
+					{Key: "", Value: []byte{1}},
+					{Key: "", Value: []byte{1, 1}},
+					traceBin,
+					{Key: "", Value: []byte{1}},
+				},
+			},
+			want: &binlogpb.Metadata{
+				Entry: []*binlogpb.MetadataEntry{
+					{Key: "", Value: []byte{1}},
+					traceBin,
+				},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if truncated := tc.ml.truncateMetadata(tc.mdPb); !truncated {
+				t.Errorf("truncateMetadata() = false, want true")
+			}
+			if !proto.Equal(tc.mdPb, tc.want) {
+				t.Errorf("truncateMetadata() left entries %v, want %v", tc.mdPb.Entry, tc.want.Entry)
+			}
+		})
+	}
+}
+
 func (s) TestTruncateMessageNotTruncated(t *testing.T) {
 	testCases := []struct {
 		ml    *TruncatingMethodLogger

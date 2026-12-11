@@ -136,7 +136,15 @@ func (ml *TruncatingMethodLogger) truncateMetadata(mdPb *binlogpb.Metadata) (tru
 		bytesLimit -= currentEntryLen
 	}
 	truncated = index < len(mdPb.Entry)
-	mdPb.Entry = mdPb.Entry[:index]
+	// "grpc-trace-bin" must always be logged, even if it comes after the entry
+	// that exceeded the limit.
+	kept := mdPb.Entry[:index]
+	for _, entry := range mdPb.Entry[index:] {
+		if entry.Key == "grpc-trace-bin" {
+			kept = append(kept, entry)
+		}
+	}
+	mdPb.Entry = kept
 	return truncated
 }
 
